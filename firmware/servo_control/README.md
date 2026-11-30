@@ -150,7 +150,7 @@ walk
 
 - 接线：VCC=5V，GND 与 ESP32/舵机共地；**Trig=GPIO33**；**Echo=GPIO27**，Echo 是 5V，必须经分压（1kΩ 串联 + 2kΩ 到 GND）后再进 GPIO27，不能直连。
 - 驱动在 `ultrasonic.h`：FreeRTOS 任务 10Hz 采样，`pulseIn` 不阻塞 50Hz 步态；3 次中值滤波；无回波为 -1。
-- 串口 115200 默认以 5Hz 打印：
+- 串口 115200 默认关闭周期输出。发送 `us stream on` 后，每秒输出约 5 行：
 
 ```text
 US,123456,203

@@ -11,7 +11,7 @@ constexpr int US_TRIG_PIN = 33;
 constexpr int US_ECHO_PIN = 27;
 volatile int usDistanceMm = -1;       // -1 = no echo/timeout
 volatile uint32_t usStampMs = 0;
-bool usStream = true;                 // periodic serial output, default on
+bool usStream = false;                // periodic serial output is opt-in
 uint32_t usLastPrintMs = 0;
 
 static int usMedian3(int a, int b, int c) {
