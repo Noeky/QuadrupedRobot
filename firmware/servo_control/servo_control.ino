@@ -16,6 +16,7 @@ void writeServoAngle(unsigned joint, float angle, int minChangeUs) {
 #include "walk_control.h"
 #include "ultrasonic.h"
 #include "avoid.h"
+#include "face.h"
 
 bool setServo(long id, long angle) {
   // API angle-domain validation only; no extra joint working limits.
@@ -120,12 +121,14 @@ void setup() {
   printStatus();
   printHelp();
   setupPhoneControl();
+  setupFace();
 }
 
 void loop() {
   updatePhoneControl();
   updateWalk();
   avoidTick();
+  updateFace();
   usStreamTick();
   // Bounded nonblocking line input keeps stop responsive during the gait.
   static char buffer[96];

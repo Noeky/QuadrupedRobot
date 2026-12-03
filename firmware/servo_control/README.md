@@ -2,6 +2,8 @@
 
 Arduino IDE打开本目录`servo_control.ino`，保留同目录全部头文件。依赖ESP32开发板包及ESP32Servo；WiFi、WebServer、ESPmDNS、Preferences来自ESP32开发板包。串口仍为115200、New Line。接线以[引脚分配](../../hardware/引脚分配.md)为准，左右按机器人自身判断，超声波支架端为前方。
 
+嘴部 SSD1306 OLED 需要 Arduino 库管理器中的 `U8g2`。待机显示微笑，行走时张合，手动转向时抿嘴，打招呼时张嘴微笑。避障扫描显示圆嘴，找不到净空或测距采样中断后保持停止时显示下弯嘴。有效近距读数首次触发避障时，鼻部蜂鸣器短响一次。蜂鸣器触发极性在 `servo_pins.h` 的 `BUZZER_ACTIVE_HIGH` 中设置。
+
 ## 手机连接
 
 1. 烧录此版本后，机器人尝试连接已配置路由器，同时开启`Quadruped-xxxxxx`热点。不会一直等待路由器，串口及主循环仍可运行。

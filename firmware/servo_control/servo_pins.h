@@ -1,6 +1,12 @@
 #pragma once
 #include <Arduino.h>
 
+// Upper PCB OLED and buzzer connectors.
+constexpr int OLED_SDA_PIN = 21;
+constexpr int OLED_SCL_PIN = 22;
+constexpr int BUZZER_SIGNAL_PIN = 23;
+constexpr bool BUZZER_ACTIVE_HIGH = true;
+
 // Canonical wiring: hardware/引脚分配.md. Left/right are the robot's own sides.
 // Front is the ultrasonic-bracket end (+X in the CAD assembly).
 constexpr uint8_t SERVO_COUNT = 8;
