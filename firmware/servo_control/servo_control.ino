@@ -116,6 +116,7 @@ void setup() {
   Serial.println(standCaptured ? "Ready. Startup pose: saved stand." :
                                 "Ready. No saved stand; startup uses 90 deg midpoint.");
   loadGaitSettings();
+  loadAvoidDistance();
   printStatus();
   printHelp();
   setupPhoneControl();

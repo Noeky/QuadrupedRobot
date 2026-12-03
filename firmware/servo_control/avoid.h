@@ -1,14 +1,20 @@
 #pragma once
 // Forward-obstacle avoidance with the HC-SR04 in ultrasonic.h.
+#include <Preferences.h>
 #include "ultrasonic.h"
 
+constexpr int AVOID_DEFAULT_DISTANCE_CM=40;
+constexpr int AVOID_MIN_DISTANCE_CM=5;
+constexpr int AVOID_MAX_DISTANCE_CM=100;
+constexpr char AVOID_PREFS_NAMESPACE[]="quad-avoid";
+constexpr char AVOID_DISTANCE_KEY[]="dist-cm";
 constexpr int AVOID_CLEAR_MARGIN_MM=50;
 constexpr uint32_t AVOID_MAX_SAMPLE_AGE_MS=400;
 constexpr uint32_t AVOID_SETTLE_MS=250;
 constexpr uint32_t AVOID_RECHECK_MS=1000;
-bool avoidEnabled=false;
-int avoidDistanceCm=20;
-int avoidDistanceMm=200;
+bool avoidEnabled=true;
+int avoidDistanceCm=AVOID_DEFAULT_DISTANCE_CM;
+int avoidDistanceMm=avoidDistanceCm*10;
 float avoidTurnSign=1.f;        // +1 left, -1 right
 uint32_t avoidTurnMs=2000;
 float avoidTurnStrideMm=18.f;
@@ -22,6 +28,18 @@ enum AvoidPhase : uint8_t {
 };
 AvoidPhase avoidPhase=AVOID_IDLE;
 uint32_t avoidPhaseAt=0;
+
+void loadAvoidDistance() {
+  Preferences prefs;
+  unsigned cm=AVOID_DEFAULT_DISTANCE_CM;
+  if (prefs.begin(AVOID_PREFS_NAMESPACE,true)) {
+    cm=prefs.getUInt(AVOID_DISTANCE_KEY,AVOID_DEFAULT_DISTANCE_CM);
+    prefs.end();
+  }
+  avoidDistanceCm=cm>=AVOID_MIN_DISTANCE_CM && cm<=AVOID_MAX_DISTANCE_CM
+    ? int(cm) : AVOID_DEFAULT_DISTANCE_CM;
+  avoidDistanceMm=avoidDistanceCm*10;
+}
 
 const char *avoidPhaseName() {
   switch (avoidPhase) {
@@ -167,12 +185,27 @@ bool avoidCommand(const String &cmd) {
   if (cmd.startsWith("avoid dist ")) {
     float cm; char tail;
     if (sscanf(cmd.c_str(),"avoid dist %f %c",&cm,&tail)!=1 ||
-        !isfinite(cm) || cm<5.f || cm>100.f) {
+        !isfinite(cm) || cm<AVOID_MIN_DISTANCE_CM || cm>AVOID_MAX_DISTANCE_CM) {
       reply("Use avoid dist CM (5..100).",false); return true;
     }
-    avoidDistanceCm=int(cm+0.5f);
+    const unsigned distance=unsigned(cm+0.5f);
+    Preferences prefs;
+    if (!prefs.begin(AVOID_PREFS_NAMESPACE,false)) {
+      reply("Could not open avoid settings.",false); return true;
+    }
+    const bool saved=prefs.getUInt(AVOID_DISTANCE_KEY,0)==distance ||
+      prefs.putUInt(AVOID_DISTANCE_KEY,distance)==sizeof(distance);
+    prefs.end();
+    if (!saved) {
+      reply("Could not save avoid threshold.",false); return true;
+    }
+    if (avoidDistanceCm!=int(distance)) {
+      avoidNearCount=0;
+      avoidClearCount=0;
+    }
+    avoidDistanceCm=int(distance);
     avoidDistanceMm=avoidDistanceCm*10;
-    reply("Avoid threshold: "+String(avoidDistanceCm)+" cm; valid 0.."+String(avoidDistanceMm)+" mm.");
+    reply("Avoid threshold saved: "+String(avoidDistanceCm)+" cm ("+String(avoidDistanceMm)+" mm).");
     return true;
   }
   if (cmd=="avoid turn left" || cmd=="avoid turn right") {

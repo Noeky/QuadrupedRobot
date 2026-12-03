@@ -7,7 +7,9 @@
 
 int main(int argc, char** argv) {
     if (argc != 4) return 2;
-    const bool timed = std::string(argv[1]) == "pwm";
+    const std::string mode = argv[1];
+    const bool pivot = mode == "pivot";
+    const bool timed = mode == "pwm" || pivot;
     const float direction = std::stof(argv[2]), turn = std::stof(argv[3]);
     setup();
     for (unsigned j = 0; j < SERVO_COUNT; ++j) {
@@ -22,7 +24,17 @@ int main(int argc, char** argv) {
     if (!std::cin || !walkReady()) return 3;
     float h0, k0;
     if (!legIK(0, CALIBRATION_HEIGHT_MM, h0, k0)) return 4;
-    if (timed && !startWalk(direction, turn)) return 5;
+    if (pivot) {
+        unsigned long duration;
+        float stride;
+        std::cin >> duration >> stride;
+        if (!std::cin) return 3;
+        startTurnInPlace(turn, duration, stride);
+        if (!turning) return 5;
+    } else if (timed) {
+        startWalk(direction, turn);
+        if (!walking) return 5;
+    }
     std::cout << std::setprecision(10);
     const int count = timed ? 675 : 201; // 13.5 s at 50 Hz, or one cycle including its boundary.
     for (int i = 0; i < count; ++i) {

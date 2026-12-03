@@ -11,7 +11,7 @@ uint32_t transitionStart=0, phaseUpdatedAt=0, lastFrame=0;
 constexpr uint32_t WALK_FRAME_MS=20;
 
 float walkSpeed=1.f, walkPhase=0.f;
-float walkDeadband=1.f; // Nominal command degrees. Adjust for the fitted servos.
+float walkDeadband=0.f; // Software deadband in command degrees. Zero disables it.
 // Motion state: direction +1 forward / -1 backward, turn +1 left / -1 right.
 // These are RAM-only; the saved stand, directions and LegTuning are unchanged.
 float walkDirection=1.f, walkTurn=0.f, walkTurnGain=.5f;

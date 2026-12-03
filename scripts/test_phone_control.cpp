@@ -4,14 +4,18 @@
 
 int main(){
   setup();
-  assert(!walking && !standCaptured);
+  assert(!walking && !turning && !transitioning && !standCaptured && avoidEnabled);
   assert(!usStream);
+  assert(walkDeadband==0.f);
+  assert(avoidTurnStrideMm==18.f);
   int initialWrites=servos[0].writes;
   assert(phoneServer.request("/api/state",HTTP_GET)==200);
   assert(phoneServer.body.find("\"ready\":false")!=String::npos);
   assert(phoneServer.body.find("\"motion\":\"stopped\"")!=String::npos);
   assert(phoneServer.body.find("\"turnGain\":0.500")!=String::npos);
   assert(phoneServer.body.find("\"footOffset\":0.0")!=String::npos);
+  assert(phoneServer.body.find("\"avoidDist\":40")!=String::npos);
+  assert(phoneServer.body.find("\"avoid\":true")!=String::npos);
   assert(servos[0].writes==initialWrites); // Opening/refreshing never moves a joint.
   auto command=[](const String &s,const String &client="phone-1234"){
     return phoneServer.request("/api/command",HTTP_POST,{{"client",client},{"cmd",s}},phoneKey);
@@ -141,10 +145,16 @@ int main(){
   assert(command("stand load")==200);
   for(unsigned i=0;i<8;++i) assert(command("set "+String(i+1)+" "+String(82+i))==200);
   assert(command("stand record")==200 && command("stand save")==200);
+  assert(executeCommand("avoid dist 35") && avoidDistanceMm==350);
+  assert(!executeCommand("avoid dist 4") && avoidDistanceMm==350);
+  avoidDistanceCm=40; avoidDistanceMm=400; // Clear the runtime value before reboot.
   standCaptured=false;
   for(auto &servo:servos) servo=Servo();
   setup();
   assert(walkReady() && !walking && !transitioning);
+  assert(avoidDistanceCm==35 && avoidDistanceMm==350 && avoidEnabled);
+  assert(phoneServer.request("/api/state",HTTP_GET)==200);
+  assert(phoneServer.body.find("\"avoidDist\":35")!=String::npos);
   for(unsigned i=0;i<8;++i)
     assert(servos[i].writes==1 && servos[i].angle==82+int(i) && commandAngles[i]==servos[i].angle);
   int priorPulse=servos[0].pulse;
@@ -159,13 +169,16 @@ int main(){
   // Avoid settings and timed in-place turn.
   assert(command("avoid dist 20")==200 && avoidDistanceMm==200);
   assert(command("avoid dist 4")==422 && avoidDistanceMm==200);
+  assert(command("avoid dist 40")==200 && avoidDistanceMm==400);
+  Preferences avoidPrefs;
+  assert(avoidPrefs.begin(AVOID_PREFS_NAMESPACE,false));
+  assert(avoidPrefs.getUInt(AVOID_DISTANCE_KEY)==40);
+  avoidPrefs.end();
   assert(command("avoid turn right")==200 && avoidTurnSign<0);
   assert(command("avoid turn left")==200 && avoidTurnSign>0);
   assert(command("avoid turnms 2000")==200 && avoidTurnMs==2000);
   assert(command("avoid stride 18")==200 && fabsf(avoidTurnStrideMm-18.f)<1e-6f);
   assert(command("avoid max 2")==200 && avoidMaxTurns==2);
-  assert(command("avoid on")==200 && avoidEnabled);
-  assert(command("avoid off")==200 && !avoidEnabled);
   assert(command("turn left nan")==422 && !turning);
   assert(command("turn left 2000")==200 && turning);
   fakeMillis+=1500; updateWalk(); assert(!transitioning && turning);
@@ -182,24 +195,26 @@ int main(){
     fakeMillis+=1500; updateWalk(); usSetMockMm(mm); avoidTick();
     assert(avoidPhase==AVOID_RECHECK);
   };
-  assert(command("avoid on")==200 && avoidEnabled);
+  assert(avoidEnabled); // Exercise obstacle handling without a manual enable command.
   assert(command("walk back")==200 && walking);
   sampleAfter(100,150); sampleAfter(100,150);
   assert(walking && avoidPhase==AVOID_IDLE);
   assert(command("stop")==200);
   assert(command("walk")==200 && walking);
-  sampleAfter(100,150);
+  sampleAfter(100,400);
   fakeMillis+=100; avoidTick();
   assert(walking); // Repeated reads of one echo never trigger.
-  sampleAfter(10,150);
+  sampleAfter(10,400);
   assert(!walking && avoidPhase==AVOID_STAND && transitioning);
   fakeMillis+=1500; updateWalk(); usSetMockMm(150); avoidTick();
   assert(avoidPhase==AVOID_TURN && turning && turnSign>0.f);
   assert(command("walk")==422 && avoidPhase==AVOID_TURN);
   finishTurn(600); // Taken before the settle interval.
   sampleAfter(100,600);
-  sampleAfter(200,230); // A reading above the stop threshold is not yet clearance.
-  for (int i=0;i<7;++i) sampleAfter(100,-1);
+  sampleAfter(200,450); // Clearance must exceed the stop threshold plus 50 mm.
+  sampleAfter(100,450); sampleAfter(100,450);
+  assert(!walking && avoidPhase==AVOID_RECHECK);
+  for (int i=0;i<5;++i) sampleAfter(100,-1);
   assert(!walking && turning && turnSign<0.f && avoidTurns==2);
   finishTurn(600);
   sampleAfter(300,600);
@@ -212,7 +227,7 @@ int main(){
   sampleAfter(100,150); sampleAfter(100,150);
   fakeMillis+=1500; updateWalk(); usSetMockMm(150); avoidTick();
   finishTurn(600);
-  sampleAfter(300,600); sampleAfter(100,600); sampleAfter(100,600);
+  sampleAfter(300,451); sampleAfter(100,451); sampleAfter(100,451);
   assert(walking && !turning && avoidPhase==AVOID_IDLE); // No sweep after the preferred side clears.
 
   sampleAfter(100,150); sampleAfter(100,150);
@@ -237,5 +252,12 @@ int main(){
   assert(turning);
   assert(command("avoid off")==200 && !avoidEnabled);
   assert(!walking && !turning && !transitioning && avoidPhase==AVOID_IDLE);
+  assert(command("avoid on")==200 && avoidEnabled && !walking);
+  assert(avoidPrefs.begin(AVOID_PREFS_NAMESPACE,false));
+  assert(avoidPrefs.putUInt(AVOID_DISTANCE_KEY,101)==sizeof(unsigned));
+  avoidPrefs.end();
+  avoidDistanceCm=20; avoidDistanceMm=200;
+  loadAvoidDistance();
+  assert(avoidDistanceCm==40 && avoidDistanceMm==400);
   puts("PASS: shared executor, forward/back/turn, bias, wave, ultrasonic avoid, in-place turn, calibration isolation, persistence and ownership");
 }

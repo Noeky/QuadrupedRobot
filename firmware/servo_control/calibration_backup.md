@@ -14,7 +14,7 @@
 
 `walk center MM` 只平移步态足端前后中心，不移动 stand；它由 `walk save` 写入 `quad-gait` 的新键 `center`。旧步态存档没有该键时按 0 读取；`walk reset` 把它归 0。原 `legs-v2` 结构不变。
 
-`avoid` 的阈值、方向、时长、stride、max 都是 RAM-only，不写存档；`avoid on/off` 也只影响当前运行。`turn left/right` 的时长同样只用于本次/避障后续，默认 2s 需按实机 90° 标定。
+`avoid dist` 会保存停车阈值。避障转向方向、时长、步长、次数和开关仅保留在 RAM，开机自动开启避障。`turn left/right` 按时长控制，实际转角需实测。
 
 `walk bias X` 是直行偏置（正=左），只作用于 turn 目标为 0 的直行；由 `walk save` 写入 `quad-gait` 的新键 `bias`，旧存档按 0 读取；`walk reset` 归 0。你验证过的 0.09 可以直接作为 `bias` 保存，`walk turn` 可恢复为 0.5 用于真正的左右转。
 
@@ -24,17 +24,18 @@
 |---|---|---|---|
 | 站姿角、8 路方向 | `quad-walk` | `stand save` | 开机自动读；`stand load` |
 | 四腿 lift/depth/stride/lift%/lower% | `quad-gait` | `walk save` | 开机自动读；`walk load` |
+| 避障停车阈值 | `quad-avoid` | `avoid dist` 或手机面板 | 开机自动读 |
 | Wi-Fi 配置 | `quad-net` | 手机页面保存 | 开机自动读 |
 
-`speed` 和 `deadband` 只存在 RAM，重启回到 1.0 和 1。
+`speed` 和 `deadband` 只存在 RAM，当前固件的开机默认值分别为 1.0 和 0°。
 
 ## 当前备份
 
-备份时间：2026-11-21 21:57:39（状态头、1 路）；stand 2–8 和四腿来自 21:50:13，1 路两次都是 85；如中间改过请重发完整 `ws`。
+以下是 2026-12-03 步态实机复查时读取的完整 `ws` 输出。与同日提供的快照相比，运行死区已由 1° 改为 0°。
 
 ```text
-walking=0 standCaptured=1 ready=1 speed=1.00 deadband=1.00 deg nominal support=65mm
-motion=stopped dir=1.00 turn=0.00 gain=0.50 targetDir=1.00 targetTurn=0.00 footOffset=0.0 mm walkCenter=-8.0 mm walkBias=0.000 waving=0 waveLeg=1
+walking=0 standCaptured=1 ready=1 speed=1.00 deadband=0.00 deg nominal support=65mm
+motion=stopped dir=1.00 turn=0.00 gain=0.50 targetDir=1.00 targetTurn=0.00 footOffset=0.0 mm walkCenter=-8.0 mm walkBias=0.090 turning=0 turnMs=2000 waving=0 waveLeg=1
 1 stand=85 dir=-1
 2 stand=80 dir=1
 3 stand=95 dir=1
@@ -47,13 +48,14 @@ leg 1 lift=8.000 depth=2.000 stride=24.000 lift%=25.00 lower%=25.00
 leg 2 lift=10.000 depth=0.000 stride=26.000 lift%=25.00 lower%=25.00
 leg 3 lift=10.000 depth=-1.000 stride=24.000 lift%=25.00 lower%=25.00
 leg 4 lift=10.000 depth=2.000 stride=24.000 lift%=25.00 lower%=25.00
+Status updated.
 ```
 
 已确认：
 
 - 这是你**把机身调平后**的新站姿/步态；方向模式仍是 `-1,+1,+1,-1,-1,+1,+1,-1`。
 - 前腿抬脚已降到 8/10mm，步长 24/26mm；四腿 depth 分别为 +2/0/-1/+2mm。
-- 补发完整 `ws` 后要替换上面两行“缺”标记，并确认新站姿是否已经 `stand save`。
+- 本次快照记录的直行偏置为 0.090。串口输出反映当时的运行参数。
 
 ## 历史备份（2026-11-19，旧前倾站姿）
 
