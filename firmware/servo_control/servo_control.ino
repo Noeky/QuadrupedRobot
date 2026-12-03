@@ -74,23 +74,23 @@ bool executeCommand(String text) {
   if (text=="h" || text=="help") { printHelp(); reply("Help printed; all controls are also on the phone page."); return true; }
   if (usCommand(text)) return commandOK;
   if (avoidCommand(text)) return commandOK;
-  // Any manual motion/stop command cancels the current avoid phase (the
-  // avoid on/off switch itself stays as set; use `avoid off` to disable).
-  if (text=="stop" || text=="stand" || text=="walk" || text=="walk back" ||
-      text.startsWith("walk left") || text.startsWith("walk right") ||
-      text.startsWith("walk straight") || text=="init" ||
-      text.startsWith("all ") || text.startsWith("set ")) avoidReset();
-  if (walkCommand(text)) return commandOK;
-  if (text=="init") { stopWalk(); setAll(INIT_ANGLE); return commandOK; }
+  if (walkCommand(text)) {
+    if (commandOK && (text=="stop" || text=="stand" || text=="wave" || text=="walk" ||
+        text=="walk back" || text=="back" || text=="walk left" || text=="left" ||
+        text=="walk right" || text=="right" || text=="walk straight" || text=="straight"))
+      avoidReset();
+    return commandOK;
+  }
+  if (text=="init") { stopWalk(); avoidReset(); setAll(INIT_ANGLE); return commandOK; }
   long id,angle; char extra;
   if (sscanf(text.c_str(),"all %ld %c",&angle,&extra)==1) {
     if (angle<0 || angle>180) { reply("Use angle 0..180.",false); return false; }
-    stopWalk(); setAll(angle); return commandOK;
+    stopWalk(); avoidReset(); setAll(angle); return commandOK;
   }
   if (sscanf(text.c_str(),"set %ld %ld %c",&id,&angle,&extra)==2 ||
       sscanf(text.c_str(),"%ld %ld %c",&id,&angle,&extra)==2) {
     if (id<1 || id>SERVO_COUNT || angle<0 || angle>180) { reply("Use ID 1..8, angle 0..180.",false); return false; }
-    stopWalk(); return setServo(id,angle);
+    stopWalk(); avoidReset(); return setServo(id,angle);
   }
   reply("Invalid command.",false); return false;
 }

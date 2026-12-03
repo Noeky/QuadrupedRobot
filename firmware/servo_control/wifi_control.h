@@ -80,7 +80,7 @@ void phoneState() {
     ",\"avoidDist\":"+String(avoidDistanceCm)+",\"avoidTurn\":"+String(avoidTurnSign>0 ? "left" : "right")+
     ",\"avoidTurnMs\":"+String((unsigned long)avoidTurnMs)+",\"avoidMax\":"+String(avoidMaxTurns)+
     ",\"avoidTurns\":"+String(avoidTurns)+
-    ",\"usMm\":"+String((int)usDistanceMm)+
+    ",\"usMm\":"+String(usRead().filteredMm)+
     ",\"waving\":"+(waving ? "true" : "false")+",\"waveLeg\":"+String(waveLeg+1)+
     ",\"direction\":"+String(walkDirectionTarget,3)+
     ",\"turn\":"+String(walkTurnTarget,3)+",\"message\":"+jsonQuote(commandMessage)+

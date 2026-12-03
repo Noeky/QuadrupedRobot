@@ -1,10 +1,11 @@
 #pragma once
 // Forward-obstacle avoidance with the HC-SR04 in ultrasonic.h.
-// Policy chosen by the user: only a valid reading in 0..threshold stops the
-// robot; -1 (no echo) is ignored. If -1 persists at the recheck, it is treated
-// as clear and the robot resumes forward, as requested.
 #include "ultrasonic.h"
 
+constexpr int AVOID_CLEAR_MARGIN_MM=50;
+constexpr uint32_t AVOID_MAX_SAMPLE_AGE_MS=400;
+constexpr uint32_t AVOID_SETTLE_MS=250;
+constexpr uint32_t AVOID_RECHECK_MS=1000;
 bool avoidEnabled=false;
 int avoidDistanceCm=20;
 int avoidDistanceMm=200;
@@ -12,7 +13,9 @@ float avoidTurnSign=1.f;        // +1 left, -1 right
 uint32_t avoidTurnMs=2000;
 float avoidTurnStrideMm=18.f;
 uint8_t avoidMaxTurns=8;
-uint8_t avoidTurns=0, avoidLowCount=0;
+uint8_t avoidTurns=0, avoidNearCount=0, avoidClearCount=0;
+uint32_t avoidSampleSequence=0;
+float avoidFirstTurnSign=1.f;
 
 enum AvoidPhase : uint8_t {
   AVOID_IDLE=0, AVOID_STAND, AVOID_TURN, AVOID_RECHECK, AVOID_HOLD
@@ -31,102 +34,99 @@ const char *avoidPhaseName() {
   return "?";
 }
 
-bool avoidNear() {
-  const int mm=usDistanceMm;
-  return mm>=0 && mm<=avoidDistanceMm;
-}
-
 void avoidReset() {
   avoidPhase=AVOID_IDLE;
   avoidTurns=0;
-  avoidLowCount=0;
+  avoidNearCount=0;
+  avoidClearCount=0;
+  avoidSampleSequence=usRead().sequence;
+}
+
+void avoidNextTurn() {
+  if (avoidTurns>=avoidMaxTurns) {
+    avoidPhase=AVOID_HOLD;
+    reply("Avoid: no confirmed clearance; holding.",false);
+    return;
+  }
+  // Try the preferred side once, then sweep back and across to the other side.
+  const float sign=avoidTurns==0 ? avoidFirstTurnSign : -avoidFirstTurnSign;
+  startTurnInPlace(sign,avoidTurnMs,avoidTurnStrideMm);
+  avoidPhase=turning ? AVOID_TURN : AVOID_HOLD;
+  if (turning) ++avoidTurns;
 }
 
 void avoidTick() {
-  if (!avoidEnabled) return;
+  if (!avoidEnabled || avoidPhase==AVOID_HOLD) return;
+  const UsReading sample=usRead();
   const uint32_t now=millis();
-  switch (avoidPhase) {
-    case AVOID_IDLE: {
-      if (!walking || transitioning || turning) { avoidLowCount=0; break; }
-      static uint32_t lastCheck=0;
-      if (now-lastCheck<100) break;
-      lastCheck=now;
-      if (avoidNear()) {
-        if (++avoidLowCount>=2) {
-          stopWalk();
-          float target[SERVO_COUNT];
-          if (buildStandTarget(target)) beginTransition(target);
-          avoidPhase=AVOID_STAND;
-          avoidPhaseAt=now;
-          avoidTurns=0;
-          avoidLowCount=0;
-          reply("Avoid: obstacle <= "+String(avoidDistanceCm)+" cm; standing.");
-        }
-      } else {
-        avoidLowCount=0;
-      }
-      break;
+  const bool fresh=sample.sequence!=0 && now-sample.stampMs<=AVOID_MAX_SAMPLE_AGE_MS;
+  if (avoidPhase==AVOID_IDLE) {
+    if (!walking || walkDirection<=0.f || walkDirectionTarget<=0.f) {
+      avoidNearCount=0;
+      avoidSampleSequence=sample.sequence;
+      return;
     }
-    case AVOID_STAND:
-      if (!transitioning && now-avoidPhaseAt>=1600) {
-        if (avoidTurns>=avoidMaxTurns) {
-          avoidPhase=AVOID_HOLD;
-          reply("Avoid: max turns reached; holding.",false);
-          break;
-        }
-        startTurnInPlace(avoidTurnSign,avoidTurnMs,avoidTurnStrideMm);
-        if (turning) {
-          ++avoidTurns;
-          avoidPhase=AVOID_TURN;
-          avoidPhaseAt=now;
-        } else {
-          avoidPhase=AVOID_HOLD;
-        }
-      }
-      break;
-    case AVOID_TURN:
-      if (!turning && !transitioning) {
-        avoidPhase=AVOID_RECHECK;
-        avoidPhaseAt=now;
-      }
-      break;
-    case AVOID_RECHECK:
-      if (now-avoidPhaseAt>=250) {
-        if (avoidNear()) {
-          if (avoidTurns>=avoidMaxTurns) {
-            avoidPhase=AVOID_HOLD;
-            reply("Avoid: still blocked; max turns reached; holding.",false);
-          } else {
-            startTurnInPlace(avoidTurnSign,avoidTurnMs,avoidTurnStrideMm);
-            if (turning) {
-              ++avoidTurns;
-              avoidPhase=AVOID_TURN;
-              avoidPhaseAt=now;
-            } else {
-              avoidPhase=AVOID_HOLD;
-            }
-          }
-        } else {
-          // The chosen policy ignores -1 and treats it as clear.
-          startWalk(1.f,0.f);
-          if (walking) {
-            avoidReset();
-            reply("Avoid: clear; resuming forward.");
-          } else {
-            avoidPhase=AVOID_HOLD;
-            reply("Avoid: clear but start failed; holding.",false);
-          }
-        }
-      }
-      break;
-    case AVOID_HOLD:
-      break;
+    if (fresh && sample.sequence==avoidSampleSequence) return;
+    if (sample.sequence-avoidSampleSequence!=1) avoidNearCount=0;
+    avoidSampleSequence=sample.sequence;
+    if (fresh) {
+      const bool near=sample.rawMm>=0 && sample.rawMm<=avoidDistanceMm;
+      avoidNearCount=near ? avoidNearCount+1 : 0;
+      if (avoidNearCount<2) return;
+    }
+    stopWalk();
+    float target[SERVO_COUNT];
+    if (buildStandTarget(target)) beginTransition(target);
+    avoidFirstTurnSign=avoidTurnSign;
+    avoidPhase=fresh && transitioning ? AVOID_STAND : AVOID_HOLD;
+    reply(fresh ? "Avoid: obstacle ahead; stopped." : "Avoid: ultrasonic samples stale; stopped.",fresh);
+    return;
   }
+  if (avoidPhase==AVOID_STAND) {
+    if (!transitioning && fresh) avoidNextTurn();
+    else if (!transitioning) {
+      avoidPhase=AVOID_HOLD;
+      reply("Avoid: ultrasonic samples stale; holding.",false);
+    }
+    return;
+  }
+  if (avoidPhase==AVOID_TURN) {
+    if (!turning && !transitioning) {
+      avoidPhase=AVOID_RECHECK;
+      avoidPhaseAt=now;
+      avoidSampleSequence=sample.sequence;
+      avoidClearCount=0;
+    }
+    return;
+  }
+  if (!fresh) {
+    avoidPhase=AVOID_HOLD;
+    reply("Avoid: ultrasonic samples stale; holding.",false);
+    return;
+  }
+  if (sample.sequence!=avoidSampleSequence &&
+      int32_t(sample.stampMs-avoidPhaseAt)>=int32_t(AVOID_SETTLE_MS)) {
+    if (sample.sequence-avoidSampleSequence!=1) avoidClearCount=0;
+    avoidSampleSequence=sample.sequence;
+    const bool clear=sample.rawMm>avoidDistanceMm+AVOID_CLEAR_MARGIN_MM;
+    avoidClearCount=clear ? avoidClearCount+1 : 0;
+    if (avoidClearCount>=3) {
+      startWalk(1.f,0.f);
+      if (walking) {
+        avoidReset();
+        reply("Avoid: clearance confirmed; resuming forward.");
+      } else {
+        avoidPhase=AVOID_HOLD;
+      }
+      return;
+    }
+  }
+  if (now-avoidPhaseAt>=AVOID_RECHECK_MS) avoidNextTurn();
 }
 
 void avoidStatus() {
   Serial.printf("avoid=%d phase=%s dist=%d cm us=%d mm turns=%u/%u turn=%s ms=%lu stride=%.1f\n",
-                avoidEnabled, avoidPhaseName(), avoidDistanceCm, (int)usDistanceMm,
+                avoidEnabled, avoidPhaseName(), avoidDistanceCm, usRead().filteredMm,
                 avoidTurns, avoidMaxTurns, avoidTurnSign>0 ? "left" : "right",
                 (unsigned long)avoidTurnMs, avoidTurnStrideMm);
 }
@@ -137,21 +137,26 @@ bool avoidCommand(const String &cmd) {
     const bool left=cmd.startsWith("turn left");
     float ms=float(avoidTurnMs);
     char tail;
-    if (sscanf(cmd.c_str(), left ? "turn left %f %c" : "turn right %f %c", &ms, &tail)!=1 &&
-        cmd!="turn left" && cmd!="turn right") {
+    if ((cmd!="turn left" && cmd!="turn right" &&
+         sscanf(cmd.c_str(), left ? "turn left %f %c" : "turn right %f %c", &ms, &tail)!=1) ||
+        !isfinite(ms) || ms<300.f || ms>8000.f) {
       reply("Use turn left|right [300..8000 ms].",false); return true;
     }
     startTurnInPlace(left ? 1.f : -1.f, uint32_t(ms+0.5f), avoidTurnStrideMm);
+    if (commandOK) avoidReset();
     return true;
   }
   if (cmd=="avoid on") {
-    avoidEnabled=true; avoidReset();
-    reply("Avoid on: only 0.."+String(avoidDistanceCm)+" mm stops; -1 ignored.");
+    if (!avoidEnabled) avoidReset();
+    avoidEnabled=true;
+    reply("Avoid on: stop at "+String(avoidDistanceCm)+" cm; turn and verify clearance.");
     return true;
   }
   if (cmd=="avoid off") {
+    const bool scanning=avoidPhase==AVOID_STAND || avoidPhase==AVOID_TURN || avoidPhase==AVOID_RECHECK;
+    if (scanning) stopWalk();
     avoidEnabled=false; avoidReset();
-    reply("Avoid off; current motion continues.");
+    reply(scanning ? "Avoid off; scan stopped." : "Avoid off.");
     return true;
   }
   if (cmd=="avoid" || cmd=="avoid status") {

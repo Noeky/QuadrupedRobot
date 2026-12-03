@@ -5,6 +5,7 @@
 int main(){
   setup();
   assert(!walking && !standCaptured);
+  assert(!usStream);
   int initialWrites=servos[0].writes;
   assert(phoneServer.request("/api/state",HTTP_GET)==200);
   assert(phoneServer.body.find("\"ready\":false")!=String::npos);
@@ -165,28 +166,76 @@ int main(){
   assert(command("avoid max 2")==200 && avoidMaxTurns==2);
   assert(command("avoid on")==200 && avoidEnabled);
   assert(command("avoid off")==200 && !avoidEnabled);
+  assert(command("turn left nan")==422 && !turning);
   assert(command("turn left 2000")==200 && turning);
   fakeMillis+=1500; updateWalk(); assert(!transitioning && turning);
   fakeMillis+=2000; updateWalk(); assert(!turning && transitioning);
   fakeMillis+=1500; updateWalk(); assert(!transitioning);
 
-  // Only 0..200 mm triggers; -1 is ignored/taken as clear at recheck.
-  usSetMockMm(150);
+  auto sampleAfter=[](unsigned ms,int mm) {
+    fakeMillis+=ms; usSetMockMm(mm); avoidTick();
+  };
+  auto finishTurn=[](int mm) {
+    fakeMillis+=1500; updateWalk();
+    fakeMillis+=turnDurationMs; updateWalk();
+    assert(!turning && transitioning);
+    fakeMillis+=1500; updateWalk(); usSetMockMm(mm); avoidTick();
+    assert(avoidPhase==AVOID_RECHECK);
+  };
   assert(command("avoid on")==200 && avoidEnabled);
-  assert(command("walk")==200 && walking);
-  fakeMillis+=1500; updateWalk();
-  avoidTick(); fakeMillis+=120; avoidTick();
-  assert(!walking && avoidPhase==AVOID_STAND && transitioning);
-  fakeMillis+=1600; updateWalk(); avoidTick();
-  assert(avoidPhase==AVOID_TURN && turning);
-  fakeMillis+=1500; updateWalk();
-  fakeMillis+=2000; updateWalk();
-  assert(!turning && transitioning);
-  fakeMillis+=1500; updateWalk(); avoidTick();
-  assert(avoidPhase==AVOID_RECHECK);
-  usSetMockMm(-1); fakeMillis+=300; avoidTick();
+  assert(command("walk back")==200 && walking);
+  sampleAfter(100,150); sampleAfter(100,150);
   assert(walking && avoidPhase==AVOID_IDLE);
+  assert(command("stop")==200);
+  assert(command("walk")==200 && walking);
+  sampleAfter(100,150);
+  fakeMillis+=100; avoidTick();
+  assert(walking); // Repeated reads of one echo never trigger.
+  sampleAfter(10,150);
+  assert(!walking && avoidPhase==AVOID_STAND && transitioning);
+  fakeMillis+=1500; updateWalk(); usSetMockMm(150); avoidTick();
+  assert(avoidPhase==AVOID_TURN && turning && turnSign>0.f);
+  assert(command("walk")==422 && avoidPhase==AVOID_TURN);
+  finishTurn(600); // Taken before the settle interval.
+  sampleAfter(100,600);
+  sampleAfter(200,230); // A reading above the stop threshold is not yet clearance.
+  for (int i=0;i<7;++i) sampleAfter(100,-1);
+  assert(!walking && turning && turnSign<0.f && avoidTurns==2);
+  finishTurn(600);
+  sampleAfter(300,600);
+  fakeMillis+=30; avoidTick();
+  sampleAfter(70,600);
+  assert(!walking);
+  sampleAfter(100,600);
+  assert(walking && avoidPhase==AVOID_IDLE && avoidTurns==0);
+
+  sampleAfter(100,150); sampleAfter(100,150);
+  fakeMillis+=1500; updateWalk(); usSetMockMm(150); avoidTick();
+  finishTurn(600);
+  sampleAfter(300,600); sampleAfter(100,600); sampleAfter(100,600);
+  assert(walking && !turning && avoidPhase==AVOID_IDLE); // No sweep after the preferred side clears.
+
+  sampleAfter(100,150); sampleAfter(100,150);
+  fakeMillis+=1500; updateWalk(); usSetMockMm(150); avoidTick();
+  finishTurn(150);
+  for (int i=0;i<10;++i) sampleAfter(100,150);
+  finishTurn(150);
+  for (int i=0;i<10;++i) sampleAfter(100,-1);
+  assert(!walking && !turning && avoidPhase==AVOID_HOLD);
+  sampleAfter(100,600);
+  assert(!walking && avoidPhase==AVOID_HOLD);
   assert(command("stop")==200 && !walking);
+
+  assert(command("walk")==200 && walking);
+  sampleAfter(100,600);
+  fakeMillis+=AVOID_MAX_SAMPLE_AGE_MS+1; avoidTick();
+  assert(!walking && avoidPhase==AVOID_HOLD);
+  assert(command("stop")==200);
+  assert(command("walk")==200 && walking);
+  sampleAfter(100,150); sampleAfter(100,150);
+  fakeMillis+=1500; updateWalk(); usSetMockMm(150); avoidTick();
+  assert(turning);
   assert(command("avoid off")==200 && !avoidEnabled);
+  assert(!walking && !turning && !transitioning && avoidPhase==AVOID_IDLE);
   puts("PASS: shared executor, forward/back/turn, bias, wave, ultrasonic avoid, in-place turn, calibration isolation, persistence and ownership");
 }

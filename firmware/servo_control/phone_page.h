@@ -37,8 +37,8 @@ label{display:block;font-size:13px;color:var(--muted)}input,select{display:block
 <p id="avoidStatus" class="live muted">—</p><p id="usDistance" class="live">距离：—</p>
 <div class="row"><button id="avoidOn" class="primary">开启避障</button><button id="avoidOff">关闭避障</button></div>
 <div class="fields"><label>障碍阈值 cm<input id="avoidDist" type="number" min="5" max="100" step="1" value="20"></label><div><button id="applyAvoidDist">应用阈值</button></div></div>
-<div class="fields"><label>原地转方向<select id="avoidTurn" aria-label="避障旋转方向"><option value="left">左转</option><option value="right">右转</option></select></label><div><button id="applyAvoidTurn">应用方向</button></div></div>
-<div class="fields"><label>旋转时长 ms<input id="avoidMs" type="number" min="300" max="8000" step="any" value="2000"></label><div><button id="applyAvoidMs">应用时长</button></div></div>
+<div class="fields"><label>优先探测方向<select id="avoidTurn"><option value="left">左侧优先</option><option value="right">右侧优先</option></select></label><div><button id="applyAvoidTurn">应用方向</button></div></div>
+<div class="fields"><label>每段转向时长 ms<input id="avoidMs" type="number" min="300" max="8000" step="any" value="2000"></label><div><button id="applyAvoidMs">应用时长</button></div></div>
 <div class="fields"><label>最多连续转次数<input id="avoidMax" type="number" min="1" max="12" step="1" value="8"></label><div><button id="applyAvoidMax">应用次数</button></div></div>
 <p class="help">只把 0～阈值mm 的有效读数当作障碍；-1 无回波忽略。检测到：停→站姿→旋转（默认左转2s）→站姿→复测；仍近继续，清空自动前进。无IMU，90°靠时长标定。</p>
 </section>
